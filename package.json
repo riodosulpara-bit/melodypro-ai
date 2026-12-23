@@ -1,0 +1,19 @@
+{
+  "name": "melodypro-ai",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "build": "echo Netlify Functions: sem etapa de build"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-session": "^1.18.1",
+    "multer": "^1.4.5-lts.1",
+    "qrcode": "^1.5.4",
+    "ffmpeg-static": "^5.2.0",
+    "serverless-http": "^3.2.0"
+  }
+}

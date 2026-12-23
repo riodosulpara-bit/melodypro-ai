@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101020">
+  <title>MelodyPro AI — Sua ideia vira música</title>
+  <link rel="stylesheet" href="style.css">
+
+  <style id="melodypro-voice-refresh">
+    .voice-studio{--v-cyan:#00e5ff;--v-pink:#ff2dbb;--v-orange:#ff8a00;--v-purple:#7c35ff}
+    .voice-studio .page-title{padding-top:42px}
+    .voice-title h1{font-size:clamp(38px,5vw,66px);font-weight:900;letter-spacing:-2px}
+    .voice-title h1 em{font-style:normal;background:linear-gradient(90deg,#00e5ff,#a43bff,#ff32b9,#ff9a24);background-clip:text;color:transparent}
+    .voice-title .eyebrow{color:#68f3ff}
+    .voice-title p{font-size:14px}
+    .voice-form-card{border:1px solid #7c35ff88;background:linear-gradient(145deg,rgba(22,20,62,.98),rgba(10,9,30,.98));box-shadow:0 18px 55px #0007,0 0 28px #7c35ff22}
+    .voice-step{display:flex;align-items:center;gap:12px;margin:6px 0 17px}
+    .voice-step>span{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:linear-gradient(135deg,#00cfff,#7134ff 58%,#f32bb9);font-weight:900;color:#fff;box-shadow:0 0 18px #763cff66}
+    .voice-step b{display:block;font-size:14px;color:#fff}
+    .voice-step small{display:block;font-size:11px;color:#b9b7d6;margin-top:3px}
+    .voice-form-card textarea{min-height:145px;line-height:1.65}
+    .production-options{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 22px}
+    .production-option{display:flex;align-items:center;gap:10px;text-align:left;padding:15px 13px;min-height:94px;border:1px solid #4d4778;border-radius:15px;background:linear-gradient(145deg,#11152f,#191337);color:#fff;cursor:pointer;transition:.2s}
+    .production-option:hover{transform:translateY(-2px);border-color:#00e5ff;box-shadow:0 8px 25px #00dfff22}
+    .production-option.selected{border:1px solid #00e5ff;background:linear-gradient(125deg,#073c59,#25205b 58%,#4b155c);box-shadow:0 0 0 2px #00e5ff22,0 0 25px #00cfff22;animation:neonPulse 2.4s ease-in-out infinite}
+    .premium-option.selected{border-color:#ff59c8;background:linear-gradient(125deg,#3e164d,#54205e 55%,#78300f);box-shadow:0 0 0 2px #ff48c522,0 0 26px #ff3ab833;animation:premiumPulse 1.9s ease-in-out infinite}
+    .option-icon{font-size:25px;display:inline-block;animation:iconFloat 2.8s ease-in-out infinite}
+    .option-copy{flex:1;min-width:0}
+    .option-copy b{display:block;font-size:12px;margin-bottom:5px}
+    .option-copy small{display:block;color:#c4c2df;font-size:10px;line-height:1.45}
+    .option-price{white-space:nowrap;color:#72f5ff;font-size:11px}
+    .premium-option .option-price{color:#ffd36b;font-size:15px}
+    .produced-settings{padding:17px;border:1px solid #ff49c477;border-radius:14px;background:linear-gradient(135deg,#30113d88,#15132f);margin:-5px 0 22px}
+    .production-disclaimer{font-size:10px;line-height:1.6;color:#ffd7a0;margin:0 0 3px}
+    .voice-refresh{margin:-3px 0 17px;padding:10px 16px}
+    .voice-style-row{margin-top:0}
+    .voice-generate{width:100%;min-height:49px;font-size:13px;background:linear-gradient(100deg,#00cfff,#6335ff 48%,#e52bc7,#ff7b21);background-size:180% 100%;box-shadow:0 8px 28px #a12cff55}
+    .voice-side-card{background:radial-gradient(ellipse at 90% 0%,#6620a5 0,transparent 42%),linear-gradient(145deg,#17133a,#090d24);border:1px solid #a33cff77}
+    .side-kicker{display:block;font-size:9px;letter-spacing:2px;color:#8ff7ff;margin:5px 0 10px}
+    .voice-side-card h3{font-size:22px;line-height:1.2}
+    .voice-side-card>p{font-size:12px}
+    .side-feature{padding:12px 0;border-top:1px solid #ffffff18}
+    .side-feature b,.side-feature small{display:block}
+    .side-feature b{font-size:12px;color:#fff}
+    .side-feature small{font-size:10px;line-height:1.5;color:#c3c0df;margin-top:5px}
+    .side-price{margin-top:20px;padding:16px;border-radius:14px;background:linear-gradient(110deg,#51209b,#a51e94 60%,#b64b16);text-align:center;box-shadow:0 8px 28px #e32bb533}
+    .side-price small,.side-price span{display:block;color:#ffe4fb;font-size:9px;letter-spacing:1.5px}
+    .side-price strong{display:block;font-size:34px;color:#fff;margin:5px 0}
+    .side-price span{letter-spacing:0;font-size:10px}
+    @media(max-width:850px){.production-options{grid-template-columns:1fr}.voice-side-card{display:block}}
+    @media(max-width:600px){.voice-studio .page-title{padding-top:30px}.voice-title h1{font-size:40px;letter-spacing:-1.5px}.production-option{min-height:82px}.voice-form-card{padding:17px}}
+  </style>
+
+
+  <style id="commercial-production-ui">
+    .commercial-payment{margin-top:14px;padding:16px;border:1px solid #ff4ac8;border-radius:14px;background:linear-gradient(140deg,#251044,#3c174b);text-align:center}
+    .commercial-payment b{display:block;color:#ffe3fa;margin-bottom:12px}
+    .commercial-payment img{display:block;margin:10px auto;background:white;padding:8px;border-radius:10px;object-fit:contain}
+    .commercial-payment textarea{width:100%;background:#090a1b;color:white;border:1px solid #6b3b83;border-radius:9px;padding:10px}
+    .commercial-payment .notice{margin:10px 0 0}
+    .brand-footer{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+    .footer-credit{display:flex;align-items:center;gap:9px;letter-spacing:0}
+    .footer-credit img{width:58px;height:42px;object-fit:contain;filter:drop-shadow(0 0 8px #00cfff44)}
+    .footer-credit strong,.footer-credit span{display:block}
+    .footer-credit strong{font-size:9px;color:#b7b5d1;letter-spacing:1px}
+    .footer-credit span{font-size:11px;color:#ffd56c;font-weight:800;margin-top:3px}
+    .brand-footer>small{font-size:9px;letter-spacing:1.5px;color:#8885aa}
+    .brand-footer>small i{font-style:normal;color:#00e5ff;margin:0 5px}
+    .voice-generate{margin-top:8px;position:relative;overflow:hidden;animation:ctaGlow 2.8s ease-in-out infinite}
+    .voice-generate:after{content:"";position:absolute;top:-40%;left:-45%;width:28%;height:180%;background:linear-gradient(90deg,transparent,#ffffff55,transparent);transform:rotate(22deg);animation:ctaShine 4s ease-in-out infinite}
+    @keyframes neonPulse{0%,100%{box-shadow:0 0 0 2px #00e5ff18,0 0 16px #00cfff22}50%{box-shadow:0 0 0 3px #00e5ff44,0 0 30px #00cfff66}}
+    @keyframes premiumPulse{0%,100%{box-shadow:0 0 0 2px #ff48c522,0 0 18px #ff3ab833}50%{box-shadow:0 0 0 3px #ff48c566,0 0 34px #ff3ab866}}
+    @keyframes iconFloat{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-4px) rotate(4deg)}}
+    @keyframes ctaGlow{0%,100%{filter:saturate(1);box-shadow:0 8px 24px #a12cff44}50%{filter:saturate(1.35);box-shadow:0 10px 34px #e52bc766}}
+    @keyframes ctaShine{0%,65%{left:-45%}90%,100%{left:130%}}
+    @media(prefers-reduced-motion:reduce){.voice-studio *{animation:none!important;transition:none!important}}
+    .effects-toggle{display:flex!important;align-items:center;gap:9px;color:#ffe4fb!important;font-size:11px!important;margin:7px 0 14px!important}
+    .effects-toggle input{width:auto!important;margin:0!important;accent-color:#ff3cb9}
+    .produced-price{margin-top:10px;background:linear-gradient(110deg,#b14b13,#a51e94 60%,#51209b)}
+  </style>
+
+
+<style id="melodypro-reference-home">
+:root{--mp-cyan:#00e5ff;--mp-blue:#125cff;--mp-purple:#8c19ff;--mp-pink:#ec19db;--mp-gold:#ffd21c}
+body{background:radial-gradient(ellipse at 70% 8%,#101b67 0,transparent 42%),linear-gradient(145deg,#030719,#08062b 55%,#12052e)!important}
+.app-shell{background:transparent!important}.sidebar{background:linear-gradient(180deg,#05091f,#080522 70%,#12052f)!important;border-right:1px solid #167bff88!important}
+.brand-mark{background:linear-gradient(135deg,#00d9ff,#6c31ff,#ed22e5)!important;box-shadow:0 0 22px #00dfff88!important}.nav.active{background:linear-gradient(90deg,#006dff,#6b16e8,#a10ce2)!important;box-shadow:0 0 22px #6b21ff88!important}
+.main{background:transparent!important}.topbar{border-bottom:1px solid #167bff55!important;background:#05091b99!important;backdrop-filter:blur(16px)}
+.reference-hero{min-height:315px!important;position:relative;overflow:hidden;display:grid!important;grid-template-columns:1fr 1.1fr;align-items:center;padding:32px 36px!important;border:1px solid #087bff66;border-radius:0 0 24px 24px;background:linear-gradient(105deg,#030b32 0%,#091c72 42%,#5010a6 78%,#060b28 100%)!important;box-shadow:0 15px 45px #0500a455}
+.reference-hero:before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 66% 45%,#00d9ff55,transparent 35%),repeating-linear-gradient(90deg,transparent 0 45px,#12aaff0b 46px 48px);pointer-events:none}
+.reference-hero-copy{position:relative;z-index:2}.reference-hero h1{font-size:clamp(38px,4.4vw,64px)!important;line-height:.99!important;letter-spacing:-2px!important;font-weight:950!important}.reference-hero h1 em{background:linear-gradient(90deg,#00f0ff,#a500ff,#ff16c9);background-clip:text;color:transparent!important}.reference-hero p{font-size:18px!important;font-weight:700;color:#fff!important;line-height:1.3}.reference-hero-art{position:relative;min-height:280px;display:flex;align-items:center;justify-content:center}.reference-hero-art img{width:min(100%,560px);max-height:310px;object-fit:contain;mix-blend-mode:screen;filter:drop-shadow(0 0 24px #00aaff99);animation:robotFloat 5s ease-in-out infinite}.hero-start{border:1px solid #28ddff;border-radius:30px;padding:13px 22px;color:#fff;font-weight:900;background:linear-gradient(90deg,#005dff,#8b00ff,#e400d9);box-shadow:0 0 24px #5c20ff99;cursor:pointer}.hero-start span{margin-left:20px}.para-pride{display:flex;align-items:center;gap:8px;margin-top:17px;color:#ffe35d}.para-pride .para-flag{font-size:22px}.para-flag{display:inline-flex;align-items:center;justify-content:center;width:29px;height:19px;background:#fff;position:relative;overflow:hidden;transform:skew(-12deg);box-shadow:0 0 10px #fff7}.para-flag:before{content:"";position:absolute;width:150%;height:5px;background:#e31937;transform:rotate(-35deg)}.para-flag i{position:relative;z-index:1;color:#0753b9;font-style:normal;font-size:13px;text-shadow:0 0 2px #fff}.para-pride small{color:#d5e6ff;font-size:10px}.para-badge{position:absolute;bottom:7px;right:3%;padding:8px 13px;border-radius:20px;background:#080d35d9;border:1px solid #00dfff77;color:white;font-size:10px;box-shadow:0 0 18px #00bfff55}
+.form-card,.tips-card,.result-card,.demo-card,.purchase-card{background:linear-gradient(145deg,#071342ed,#160d46ed)!important;border:1px solid #167cff99!important;box-shadow:0 10px 35px #05051f99,0 0 20px #093fff22!important}.form-card{border-radius:18px!important}.primary{background:linear-gradient(90deg,#00cfff,#175dff,#8c13f4,#ec12d2)!important;box-shadow:0 0 20px #1a7cff66!important}.eyebrow,.service-heading>span{color:#00eaff!important}.section-heading h2,.service-heading h2{color:#fff}.service-showcase{margin:24px 0 32px;padding:12px 4px;position:relative}.service-heading{margin:0 0 14px 12px}.service-heading h2{font-size:28px;margin:5px 0}.service-heading h2 em{font-style:normal;color:#00e5ff}.service-tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.service-tiles article{min-height:115px;padding:14px 9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border:1px solid #3b50ff;border-radius:15px;background:linear-gradient(145deg,#071d63,#16074a);box-shadow:inset 0 0 22px #0a7dff22,0 0 14px #3c2aff33}.service-tiles b{font-size:27px;color:#00eaff;text-shadow:0 0 15px #00bfff}.service-tiles strong{font-size:10px;color:#fff;line-height:1.25}.contact-banner{margin:17px 0 0 auto;max-width:450px;text-align:right;padding:13px 20px;border-radius:16px;background:linear-gradient(100deg,#ffd500,#ff9e00);color:#080c35;transform:rotate(-1deg);box-shadow:0 0 22px #ffb00066}.contact-banner span,.contact-banner b,.contact-banner strong,.contact-banner small{display:block}.contact-banner span{font-weight:900}.contact-banner b{font-size:24px}.contact-banner strong{display:inline-block;margin-top:5px;padding:5px 13px;color:#fff;background:linear-gradient(90deg,#4e11b6,#a900db);font-size:17px}.contact-banner small{font-weight:800;font-size:10px}
+.brand-footer{margin-top:30px!important;padding:13px 18px;border-top:1px solid #693dff;border-radius:18px;background:linear-gradient(90deg,#080c34,#25065a,#080c34);box-shadow:0 -8px 35px #661aff22}.footer-credit img{width:44px!important;height:34px!important}.footer-credit span{color:#fff!important}
+.voice-studio .preview-policy{margin:18px 0;padding:15px 17px;border:1px solid #00dfff88;border-radius:14px;background:linear-gradient(120deg,#06234c,#24104c);box-shadow:0 0 20px #00bfff22}.preview-policy b{color:#83f6ff}.preview-policy p{font-size:12px;line-height:1.55;color:#f4f1ff;margin:7px 0}.preview-policy small{font-size:10px;color:#ffd98a}.preview-watermark{font-size:10px;color:#ffd7ef;text-align:center;padding:10px 4px;letter-spacing:1px}.music-output audio{width:100%}
+@keyframes robotFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@media(max-width:1050px){.service-tiles{grid-template-columns:repeat(3,1fr)}.reference-hero{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.reference-hero{grid-template-columns:1fr;padding:26px 20px!important}.reference-hero-art{min-height:170px}.reference-hero-art img{max-height:210px}.reference-hero h1{font-size:39px!important}.reference-hero p{font-size:14px!important}.service-tiles{grid-template-columns:repeat(2,1fr)}.contact-banner{max-width:100%}.contact-banner b{font-size:19px}}
+@media(prefers-reduced-motion:reduce){.reference-hero-art img{animation:none}}
+</style>
+
+
+<style id="melodypro-reference-match">
+@media(min-width:851px){
+  body{background:#050b32!important}
+  .app-shell{min-height:100vh}
+  .sidebar{position:fixed!important;left:0;top:0;bottom:0;width:233px!important;min-width:233px!important;height:100vh!important;box-sizing:border-box;background:#050923 url('/reference-sidebar.jpg') center center/100% 100% no-repeat!important;border-right:1px solid #176dff!important;z-index:20}
+  .sidebar .brand,.sidebar .nav-label,.sidebar .sidebar-bottom{display:none!important}
+  .sidebar .nav{position:absolute!important;left:7%!important;width:86%!important;height:4.5%!important;min-height:32px!important;padding:0!important;margin:0!important;border:0!important;border-radius:28px!important;background:transparent!important;box-shadow:none!important;color:transparent!important;font-size:0!important;opacity:.02!important}
+  .sidebar .nav:nth-of-type(1){top:13.4%!important}
+  .sidebar .nav:nth-of-type(2){top:18.4%!important}
+  .sidebar .nav:nth-of-type(3){top:22.5%!important}
+  .sidebar .nav:nth-of-type(4){top:26.7%!important}
+  .sidebar .nav:nth-of-type(5){top:30.9%!important}
+  .sidebar .nav:nth-of-type(6){top:35%!important}
+  .sidebar .nav:nth-of-type(7){top:39.2%!important}
+  .sidebar .nav span{color:transparent!important}
+  .main{margin:0 0 0 233px!important;width:calc(100% - 233px)!important;max-width:none!important;padding:0 0 24px!important}
+  .topbar{display:none!important}
+  #createView{padding:0!important}
+  .reference-hero{height:calc((100vw - 233px)*.28)!important;min-height:300px!important;max-height:365px!important;aspect-ratio:3.57/1!important;display:block!important;padding:0!important;margin:0!important;border:0!important;border-radius:0!important;background:#050b32 url('/reference-hero.jpg') center top/100% 100% no-repeat!important;box-shadow:none!important}
+  .reference-hero:before{display:none!important}
+  .reference-hero-copy,.reference-hero-art{display:none!important}
+  .reference-hero .hero-start{position:absolute!important;left:4%!important;top:78%!important;width:18%!important;height:15%!important;min-height:42px!important;padding:0!important;border:0!important;border-radius:30px!important;background:transparent!important;box-shadow:none!important;color:transparent!important;font-size:0!important;opacity:.02!important}
+  .section-heading{margin:0!important;padding:0 4.2%!important;min-height:58px!important;background:linear-gradient(90deg,#060b37,#10094b)!important}
+  .workspace{padding:0 4.2%!important;gap:14px!important;grid-template-columns:minmax(0,1.73fr) minmax(300px,1fr)!important}
+  .service-showcase{margin-left:4.2%!important;margin-right:4.2%!important}
+}
+@media(max-width:850px){.sidebar{background-image:none!important}.main{margin-left:0!important}.reference-hero{background-image:linear-gradient(105deg,#030b32,#091c72 42%,#5010a6)!important}.reference-hero-copy,.reference-hero-art{display:block!important}}
+</style>
+
+
+<style id="melodypro-index-hero-fix">
+/* Correção exclusiva da INDEX: evita a segunda imagem do robô sobre o banner. */
+@media (min-width: 851px) {
+  .reference-hero.hero::after { display: none !important; content: none !important; }
+  .reference-hero {
+    background-image: url('/reference-hero.jpg') !important;
+    background-repeat: no-repeat !important;
+    background-position: center center !important;
+    background-size: 100% 100% !important;
+    overflow: hidden !important;
+  }
+}
+/* Mantém o título inteiro visível em larguras intermediárias e evita rolagem lateral. */
+html, body { max-width: 100%; overflow-x: hidden; }
+.app-shell, .main, #createView { min-width: 0; max-width: 100%; }
+.workspace { min-width: 0; }
+@media (min-width: 851px) and (max-width: 1150px) {
+  .reference-hero { background-size: cover !important; background-position: center center !important; }
+}
+@media (max-width: 850px) {
+  .reference-hero.hero::after { display: none !important; content: none !important; }
+  .reference-hero { background-image: url('/reference-hero.jpg') !important; background-size: cover !important; background-position: center center !important; }
+  .reference-hero-copy {
+    display: block !important; position: relative; z-index: 2;
+    max-width: 100%; padding: 22px 18px;
+    background: linear-gradient(90deg, rgba(3,9,39,.94), rgba(3,9,39,.70), rgba(3,9,39,.12));
+    border-radius: 14px;
+  }
+  .reference-hero-art { display: none !important; }
+  .reference-hero h1 { max-width: 100%; overflow-wrap: anywhere; }
+}
+</style>
+
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#"><span class="brand-mark">♫</span><span>MelodyPro <b>AI</b><small>AI MUSIC STUDIO</small></span></a>
+      <div class="nav-label">ESTÚDIO</div>
+      <button class="nav active" data-view="create" aria-label="Início"><span>Início</span></button>
+      <button class="nav" data-view="create" aria-label="Criar ideia"><span>Criar Ideia</span></button>
+      <button class="nav" data-view="library"><span>Minhas Criações</span></button>
+      <button class="nav" data-view="guide"><span>Como Funciona</span></button>
+      <button class="nav" data-view="voice"><span>Comercial e Locações</span></button>
+      <button class="nav" data-view="samples"><span>Demonstrações</span></button>
+      <button class="nav" data-view="admin"><span>Administração</span></button>
+      <div class="sidebar-bottom"><div class="mini-avatar">MP</div><div><b>Meu estúdio</b><small>Plano de demonstração</small></div><span class="status-dot"></span></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar"><div class="mobile-brand">♫ MelodyPro AI</div><div class="top-actions"><span class="online"><i></i> Estúdio pronto</span><button class="profile">MP</button></div></header>
+      <section id="createView" class="view">
+        <div class="hero reference-hero"><div class="reference-hero-copy"><div class="eyebrow">✦ SEU ESTÚDIO MUSICAL COM IA</div><h1>Transforme sua ideia<br><em>em uma música.</em></h1><p>Crie jingles, músicas e trilhas sonoras<br>com inteligência artificial.</p><button class="hero-start" type="button" onclick="document.getElementById('business').focus()">▶ Comece Agora <span>→</span></button><div class="para-pride"><span class="para-flag" aria-label="Bandeira do Pará"><i>★</i></span><b>Orgulho do Pará!</b><small>Inovação, criatividade e cultura paraense.</small></div></div><div class="reference-hero-art"><img src="/hero-robot.png" alt="Robô musical MelodyPro AI"><div class="para-badge"><span class="para-flag" aria-label="Bandeira do Pará"><i>★</i></span> <b>Feito com orgulho paraense</b></div></div></div>
+
+        <div class="section-heading"><div><span class="step">01</span><h2>Conte sua ideia</h2></div><span class="muted">Quanto mais detalhes, melhor o resultado.</span></div>
+        <div class="workspace">
+          <div class="form-card">
+            <label for="business">Nome da empresa, marca ou projeto</label>
+            <input id="business" placeholder="Ex.: Mercado Boa Compra">
+            <label for="details">O que você quer divulgar?</label>
+            <textarea id="details" rows="4" placeholder="Conte sobre seus produtos, serviços, promoções, endereço ou telefone..."></textarea>
+            <div class="two-col"><div><label for="style">Estilo musical</label><select id="style"><option>Sertanejo universitário</option><option>Forró / Piseiro</option><option>Funk</option><option>Pagode / Samba</option><option>Pop</option><option>Rock</option><option>Gospel</option><option>Eletrônica</option><option>Infantil</option><option>Vinheta de rádio</option></select></div><div><label for="voice">Tipo de voz</label><select id="voice"><option>Masculina</option><option>Feminina</option><option>Dueto</option><option>Coral</option><option>Locução falada</option></select></div></div>
+            <label for="mood">Clima da música</label><select id="mood"><option>Animada e contagiante</option><option>Elegante e sofisticada</option><option>Emocionante</option><option>Divertida</option><option>Impactante e promocional</option></select>
+            <button id="generate" class="primary">✦ Criar letra do jingle <span>→</span></button>
+            <p class="fineprint">A geração musical usa sua conta Treblo. Cada faixa consome créditos da API. A chave fica protegida no servidor.</p>
+          </div>
+          <aside class="tips-card"><div class="tip-icon">✧</div><h3>Um jingle que fica na cabeça</h3><p>Uma boa música comercial apresenta a marca, destaca o benefício e termina com uma frase fácil de lembrar.</p><div class="tip-line"></div><b>Uma dica para começar</b><p class="small">Inclua o nome da empresa e uma frase que seus clientes precisam lembrar.</p><div class="tag-row"><span>Memorável</span><span>Original</span><span>Feito para sua marca</span></div></aside>
+        </div>
+
+        <section class="service-showcase"><div class="service-heading"><span>✦ NOSSOS SERVIÇOS</span><h2>Soluções completas <em>para você!</em></h2></div><div class="service-tiles"><article><b>▣</b><strong>Formatação de Computadores</strong></article><article><b>▱</b><strong>Vendas de Computadores</strong></article><article><b>▣</b><strong>Acessórios para Celulares e Computadores</strong></article><article><b>🎈</b><strong>Kit Festa Personalizada</strong></article><article><b>⚙</b><strong>Manutenção Especializada</strong></article><article><b>🛒</b><strong>E Muito Mais!</strong></article></div><div class="contact-banner"><span>Entre em contato:</span><b>☏ (91) 98418-2801</b><strong>VAGNER INFORMÁTICA</strong><small>Qualidade, confiança e inovação você encontra aqui!</small></div></section>
+
+        <section id="result" class="result-card hidden"><div class="result-top"><div><span class="eyebrow">✦ RASCUNHO CRIADO</span><h2>Sua letra está pronta</h2></div><span class="draft-pill">LETRA</span></div><textarea id="lyrics" rows="11"></textarea><div class="result-actions"><button id="copy" class="secondary">Copiar letra</button><button id="save" class="secondary">Salvar em minhas criações</button><button id="audio" class="primary">♫ Gerar música completa</button></div><p id="notice" class="notice"></p>
+      <div id="musicOutput" class="music-output hidden">
+        <div class="music-output-head"><b>♫ Sua música</b><span id="musicStatus">Preparando...</span></div>
+        <audio id="musicPlayer" controls></audio>
+        <a id="downloadMusic" class="download-link" href="#" download="melodypro-ai.mp3">⬇ Baixar MP3</a>
+      </div></section>
+      </section>
+
+      <section id="libraryView" class="view hidden"><div class="page-title"><span class="eyebrow">SEU ACERVO</span><h1>Minhas criações</h1><p>Suas letras salvas ficam organizadas aqui neste navegador.</p></div><div id="libraryList" class="library-list"><div class="empty">♫<h3>Nenhuma criação salva ainda</h3><p>Crie uma letra e salve para encontrá-la aqui.</p></div></div></section>
+      <section id="guideView" class="view hidden"><div class="page-title"><span class="eyebrow">COMECE A CRIAR</span><h1>Como funciona</h1><p>Da ideia à música, em poucos passos.</p></div><div class="guide-grid"><article><b>01</b><h3>Descreva sua marca</h3><p>Informe o nome, o que oferece e a mensagem principal.</p></article><article><b>02</b><h3>Escolha o estilo</h3><p>Defina o gênero musical, o tipo de voz e a energia desejada.</p></article><article><b>03</b><h3>Crie e revise a letra</h3><p>Edite o texto até que ele represente bem sua marca.</p></article><article><b>04</b><h3>Gere o áudio</h3><p>Conecte um provedor de geração musical para transformar a letra em uma faixa cantada.</p></article></div><div class="api-note"><b>Sobre a geração de áudio</b><p>Este primeiro projeto inclui a interface e a criação de rascunhos de letras. Para gerar voz, instrumental e baixar MP3 de verdade, será necessário integrar uma API musical e proteger a chave em um servidor — nunca diretamente no navegador.</p></div></section>
+      <section id="voiceView" class="view hidden voice-studio">
+        <div class="page-title voice-title">
+          <span class="eyebrow">✦ ESTÚDIO PROFISSIONAL DE ÁUDIO</span>
+          <h1>Comerciais que <em>vendem mais.</em></h1>
+          <p>Monte seu comercial, escolha a voz, o ritmo e os efeitos. Escute uma prévia com marca-d’água antes de comprar.</p>
+        </div>
+        <div class="workspace voice-workspace">
+          <div class="form-card voice-form-card">
+            <div class="voice-step"><span>01</span><div><b>Seu texto publicitário</b><small>Escreva a mensagem que seu cliente vai ouvir.</small></div></div>
+            <label for="adText">Texto da propaganda</label>
+            <textarea id="adText" rows="7" maxlength="3000" placeholder="Ex.: Atenção, atenção! É só nesta semana: ofertas imperdíveis na sua loja favorita!"></textarea>
+
+            <div class="voice-step"><span>02</span><div><b>Escolha o tipo de produção</b><small>Do áudio direto ao comercial completo.</small></div></div>
+            <div class="production-options" role="group" aria-label="Tipo de produção">
+              <button type="button" class="production-option selected" id="simpleProduction" aria-pressed="true">
+                <span class="option-icon">🎙</span>
+                <span class="option-copy"><b>Locução simples</b><small>Somente voz em MP3, sem trilha musical.</small></span>
+                <strong class="option-price">R$ 15,00</strong>
+              </button>
+              <button type="button" class="production-option premium-option" id="producedProduction" aria-pressed="false">
+                <span class="option-icon">🔥</span>
+                <span class="option-copy"><b>Comercial produzido</b><small>Voz + música de fundo + efeitos + mixagem.</small></span>
+                <strong class="option-price">R$ 25,00</strong>
+              </button>
+            </div>
+
+            <div id="producedSettings" class="produced-settings hidden">
+              <label for="adMusicStyle">Estilo da música de fundo</label>
+              <select id="adMusicStyle">
+                <option value="carro-som">Carro de som — anúncio de rua</option>
+                <option value="tecnomelody">Tecnobrega / Melody paraense</option>
+                <option value="promocional">Promocional vibrante</option>
+                <option value="eletronica">Eletrônica / moderna</option>
+                <option value="forro">Forró / piseiro animado</option>
+                <option value="sertanejo">Sertanejo comercial</option>
+                <option value="funk">Funk / batida urbana</option>
+                <option value="radio">Vinheta de rádio</option>
+                <option value="institucional">Institucional / elegante</option>
+              </select>
+              <label for="adEnergy">Intensidade da produção</label>
+              <select id="adEnergy">
+                <option value="alta">Impactante — bem animado</option>
+                <option value="media">Equilibrada</option>
+                <option value="suave">Suave e profissional</option>
+              </select>
+              <label class="effects-toggle"><input id="adIncludeEffects" type="checkbox" checked> Adicionar efeitos sonoros de abertura e impacto</label>
+              <p class="production-disclaimer">Comercial completo por R$ 25,00. Nesta etapa, você testa uma prévia de 30 segundos com marca-d’água; a cobrança e a entrega da versão final serão configuradas depois.</p>
+            </div>
+            <div class="preview-policy"><b>🎧 Ouça antes de comprar</b><p>Gere uma prévia gratuita de até <strong>30 segundos</strong>, com marca-d’água sonora “MÚSICA TESTE”. Se gostar, poderá solicitar a versão completa. Nesta etapa estamos configurando e testando o ElevenLabs; o pagamento automático será integrado depois.</p><small>A prévia utiliza créditos/uso da sua conta ElevenLabs. Não libera o arquivo final nem permite baixar a versão sem marca-d’água.</small></div>
+
+            <div class="voice-step"><span>03</span><div><b>Biblioteca de vozes</b><small>Selecione uma voz disponível na sua conta ou na biblioteca ElevenLabs.</small></div></div>
+            <label for="adVoice">Voz selecionada</label>
+            <select id="adVoice"><option value="">Carregando biblioteca de vozes...</option></select>
+            <button id="refreshVoices" class="secondary voice-refresh" type="button">↻ Atualizar biblioteca de vozes</button>
+            <input id="adVoiceSearch" type="hidden" value="">
+            <div class="two-col voice-style-row">
+              <div><label for="adStyle">Estilo da locução</label><select id="adStyle"><option>Comercial animado</option><option>Oferta de loja</option><option>Locução de rádio</option><option>Institucional</option></select></div>
+            </div>
+            <button id="generateAd" class="primary voice-generate">🎧 Gerar prévia grátis com marca-d’água <span>→</span></button>
+            <p id="adNotice" class="notice"></p>
+            <div id="adOutput" class="music-output hidden"><div class="music-output-head"><b>Prévia do seu comercial</b><span id="previewTimer">00:30</span></div><audio id="adPlayer" controls controlsList="nodownload noplaybackrate"></audio><div class="preview-watermark">🔊 PRÉVIA DE 30 SEGUNDOS • MÚSICA TESTE • SEM DOWNLOAD DO ORIGINAL</div></div>
+          </div>
+          <aside class="tips-card voice-side-card">
+            <div class="tip-icon">✦</div><span class="side-kicker">MELODYPRO AI STUDIO</span>
+            <h3>Seu anúncio com som profissional.</h3>
+            <p>Experimente a produção antes de decidir. A prévia tem duração limitada e marca-d’água sonora.</p>
+            <div class="side-feature"><b>🎙 Biblioteca ElevenLabs</b><small>Escolha entre as vozes que sua conta tem permissão para usar.</small></div>
+            <div class="side-feature"><b>🎵 Trilha e ritmo</b><small>Escolha o clima musical ideal para o seu anúncio.</small></div>
+            <div class="side-feature"><b>⚡ Mixagem automática</b><small>Voz e música equilibradas para uma reprodução clara.</small></div><div class="side-feature"><b>🔒 Prévia protegida</b><small>Até 30 segundos com a marca sonora MÚSICA TESTE.</small></div>
+            <div class="side-price"><small>LOCUÇÃO SIMPLES</small><strong>R$ 15,00</strong><span>somente voz, sem música</span></div>
+            <div class="side-price produced-price"><small>COMERCIAL PRODUZIDO</small><strong>R$ 25,00</strong><span>voz + trilha + efeitos + mixagem</span></div>
+          </aside>
+        </div>
+      </section>
+      <section id="samplesView" class="view hidden">
+        <div class="page-title"><span class="eyebrow">OUÇA ANTES DE COMPRAR</span><h1>Demonstrações</h1><p>As duas músicas de demonstração possuem marca-d’água sonora. Os arquivos originais são liberados somente após confirmação do pagamento.</p></div>
+        <div class="demo-grid">
+          <article class="demo-card"><span class="eyebrow">FAIXA 01</span><h2>Minha música 01</h2><audio id="demoAudio1" controls controlsList="nodownload"></audio><small>DEMONSTRAÇÃO MELODYPRO AI</small></article>
+          <article class="demo-card"><span class="eyebrow">FAIXA 02</span><h2>Minha música 02</h2><audio id="demoAudio2" controls controlsList="nodownload"></audio><small>DEMONSTRAÇÃO MELODYPRO AI</small></article>
+        </div>
+        <div class="purchase-card"><span class="eyebrow">ACESSO COMPLETO</span><h2>Libere as duas músicas originais</h2><strong>R$ 15,00</strong><p>Pagamento PIX automático pelo Mercado Pago. As duas músicas originais são liberadas após a confirmação do pagamento.</p><label for="buyerEmail">Seu e-mail</label><input id="buyerEmail" type="email" placeholder="voce@email.com" required><button id="buyTracks" class="primary">LIBERAR AS DUAS MÚSICAS — R$ 15,00 →</button><p id="paymentMessage" class="notice"></p><div id="pixArea" class="hidden"><img id="pixQr" alt="QR Code PIX" width="220"><p><textarea id="pixCode" readonly rows="3"></textarea></p><button id="copyPix" class="secondary">Copiar PIX copia e cola</button><p>Após pagar, esta página verificará a confirmação automaticamente.</p></div><div id="downloads" class="hidden"></div></div>
+      </section>
+      <section id="adminView" class="view hidden">
+        <div class="page-title"><span class="eyebrow">ÁREA RESTRITA</span><h1>Administração</h1><p>Gerencie suas músicas, configure a integração e acompanhe pagamentos.</p></div>
+        <div id="adminLogin" class="admin-card"><h2>Acesso do administrador</h2><label for="adminPassword">Senha administrativa</label><input id="adminPassword" type="password" autocomplete="current-password" placeholder="Digite sua senha"><button id="adminLoginBtn" class="primary">Entrar</button><p id="adminLoginMessage" class="notice"></p></div>
+        <div id="adminDashboard" class="admin-card hidden">
+          <div class="admin-head"><h2>Painel administrativo</h2><button id="adminLogout" class="secondary">Sair</button></div>
+          <p id="mpStatus" class="muted"></p><h3>Configuração ElevenLabs — Locuções IA</h3>
+          <form id="elevenLabsForm"><label>Chave API ElevenLabs <input id="elevenApiKey" type="password" autocomplete="new-password" placeholder="Cole sua chave API aqui"></label><label>Voice ID da sua voz <input id="elevenVoiceId" value="pCiDQvKdQQYb0sqs9nxv" required></label><button class="primary" type="submit">Salvar configuração ElevenLabs</button><p id="elevenMessage" class="notice"></p><small class="muted">A chave é armazenada no servidor e nunca enviada ao navegador público.</small></form>
+          <h3>Pagamento automático — Mercado Pago</h3><form id="mercadoPagoForm"><label>Access Token de produção <input id="mercadoPagoToken" type="password" autocomplete="new-password" placeholder="APP_USR-..."></label><button class="primary" type="submit">Salvar credencial Mercado Pago</button><p id="mercadoPagoMessage" class="notice"></p><small class="muted">A credencial fica protegida no servidor. Configure também a URL pública do webhook na aplicação Mercado Pago: /api/webhooks/mercadopago. O site precisa estar publicado em HTTPS para receber notificações.</small></form>
+          <h3>Cadastro das duas músicas</h3><p class="muted">Para cada faixa, envie o áudio de demonstração já com marca-d’água audível e o arquivo original sem marca-d’água.</p>
+          <form id="tracksForm">
+            <label>Faixa 01 — demonstração com marca-d’água <input type="file" name="demo1" accept="audio/*" required></label>
+            <label>Faixa 01 — original <input type="file" name="original1" accept="audio/*" required></label>
+            <label>Faixa 02 — demonstração com marca-d’água <input type="file" name="demo2" accept="audio/*" required></label>
+            <label>Faixa 02 — original <input type="file" name="original2" accept="audio/*" required></label>
+            <button class="primary" type="submit">Salvar as quatro versões</button><p id="tracksMessage" class="notice"></p>
+          </form>
+          <h3>Histórico de vendas e pagamentos</h3><button id="refreshOrders" class="secondary">Atualizar histórico</button><div id="ordersList" class="orders-list"></div>
+        </div>
+      </section>
+      <footer class="brand-footer"><div class="footer-credit"><img src="/vagner-informatica.png" alt="Vagner Informática"><div><strong>Desenvolvido por</strong><span>Vagner Informática</span></div></div><small>MELODYPRO AI <i>•</i> Sua ideia vira música.</small></footer>
+    </main>
+  </div>
+  <script src="store.js"></script>
+  <script src="app.js"></script>
+
+  <script id="melodypro-voice-options">
+    (() => {
+      const simple = document.getElementById('simpleProduction');
+      const produced = document.getElementById('producedProduction');
+      const settings = document.getElementById('producedSettings');
+      if (!simple || !produced || !settings) return;
+      const choose = (mode) => {
+        const isProduced = mode === 'produced';
+        simple.classList.toggle('selected', !isProduced);
+        produced.classList.toggle('selected', isProduced);
+        simple.setAttribute('aria-pressed', String(!isProduced));
+        produced.setAttribute('aria-pressed', String(isProduced));
+        settings.classList.toggle('hidden', !isProduced);
+        const notice = document.getElementById('adNotice');
+        const generate = document.getElementById('generateAd');
+        if (generate) generate.innerHTML = '🎧 Gerar prévia grátis com marca-d’água <span>→</span>';
+        if (notice) notice.textContent = isProduced
+          ? 'Modo comercial produzido: a prévia terá voz + trilha no ritmo escolhido + efeitos e mixagem, limitada a 30 segundos e marcada como MÚSICA TESTE.'
+          : 'Modo locução simples: prévia somente com voz, sem trilha, limitada a 30 segundos e marcada como MÚSICA TESTE.';
+      };
+      simple.addEventListener('click', () => choose('simple'));
+      produced.addEventListener('click', () => choose('produced'));
+    })();
+  </script>
+
+</body>
+</html>
