@@ -1,46 +1,43 @@
-MELODYPRO AI — ADAPTADOR INICIAL PARA NETLIFY
+MELODYPRO AI — VERSÃO NETLIFY COM PERSISTÊNCIA
 
-O QUE FOI ADAPTADO
-- O Express agora exporta o app e continua funcionando localmente com npm start.
-- Foi adicionada uma Netlify Function em netlify/functions/api.mjs.
-- netlify.toml publica a pasta public e encaminha /api/* para a função.
-- Foi adicionado serverless-http ao package.json.
-- As rotas Checkout Pro e Webhook existentes foram preservadas.
+O QUE FOI CORRIGIDO
+- A API Express é executada pela Netlify Function em /api/*.
+- Pedidos do Mercado Pago são gravados individualmente no Netlify Blobs (não dependem do disco temporário da Function).
+- Configurações do painel (incluindo Access Token do Mercado Pago e ElevenLabs) e cadastro das faixas também usam Netlify Blobs.
+- Arquivos originais, demonstrações e áudios gerados são armazenados no Netlify Blobs e servidos por rotas protegidas.
+- A sessão administrativa usa cookie assinado, sem depender de memória local entre invocações.
+- O Webhook consulta a Order diretamente na API autenticada do Mercado Pago antes de marcar o pedido como aprovado.
+- A liberação das duas músicas originais continua condicionada à aprovação real e ao valor/referência corretos.
 
-IMPORTANTE — NÃO ATIVE PAGAMENTOS REAIS AINDA
-Esta é uma adaptação de execução/roteamento, não uma migração completa de armazenamento.
-O projeto original grava pedidos, configurações, uploads e arquivos gerados no sistema de arquivos
-(data/, private/ e public/demos). Em funções serverless esse armazenamento não é persistente e
-pode ser somente leitura. Sessões express-session em memória também não são confiáveis entre
-invocações. O FFmpeg/spawn e uploads em disco precisam de tratamento específico no ambiente
-serverless. Portanto, não considere o sistema pronto para produção ou para liberar compras até
-migrarmos pedidos/configurações/sessões para armazenamento persistente (por exemplo, banco de
-dados) e arquivos privados para armazenamento de objetos.
+CONFIGURAÇÃO NO NETLIFY
+1. Envie o conteúdo desta pasta para um repositório GitHub e importe-o no Netlify.
+2. Publish directory: public
+3. Functions directory: netlify/functions
+4. Configure estas variáveis em Project configuration > Environment variables:
+   ADMIN_PASSWORD       (senha forte escolhida por você)
+   SESSION_SECRET       (segredo aleatório com pelo menos 32 caracteres)
+   TREBLO_API_KEY       (chave da geração musical; preserva a integração Treblo)
+   ELEVENLABS_API_KEY   (chave ElevenLabs, se usar locuções)
+   ELEVENLABS_VOICE_ID  (opcional, voz padrão)
+   PUBLIC_BASE_URL      (URL HTTPS pública completa, sem barra final)
+   MERCADOPAGO_ACCESS_TOKEN (opcional se você salvar o Access Token pelo painel administrativo)
+5. O Netlify Blobs é usado automaticamente pelas Functions; não é necessário criar pasta data/ nem configurar um banco externo.
+6. Faça um novo deploy depois de salvar as variáveis.
 
-CONFIGURAÇÃO INICIAL NO NETLIFY
-1. Suba o conteúdo desta pasta MelodyPro_AI_Treblo para um repositório GitHub.
-2. No Netlify, importe o repositório.
-3. Base directory: MelodyPro_AI_Treblo (se o repositório contiver a pasta externa).
-   Publish directory: public
-   Functions directory: netlify/functions
-4. Configure as variáveis de ambiente no Netlify:
-   TREBLO_API_KEY
-   ELEVENLABS_API_KEY
-   ELEVENLABS_VOICE_ID
-   ADMIN_PASSWORD
-   SESSION_SECRET
-   MERCADOPAGO_ACCESS_TOKEN (credencial de TESTE inicialmente)
-   PUBLIC_BASE_URL (URL HTTPS do site Netlify, sem barra final)
-5. Não envie .env, data/settings.json, tokens ou arquivos privados ao GitHub.
+MERCADO PAGO
+- No painel administrativo do MelodyPro, abra Pagamento automático e salve o Access Token de TESTE primeiro.
+- Use a URL pública: https://SEU-SITE.netlify.app/api/webhooks/mercadopago
+- Configure notificações de Orders/Orders API para essa URL, conforme as opções disponíveis na aplicação do Mercado Pago.
+- A URL de retorno do Checkout Pro é montada automaticamente com PUBLIC_BASE_URL.
+- Teste o ciclo completo com credenciais de teste antes de substituir pelo Access Token de produção.
+- O servidor só libera os downloads depois de consultar a Order no Mercado Pago e confirmar status processed + status_detail accredited.
 
-WEBHOOK MERCADO PAGO
-Depois de implementar e validar a persistência e segurança, a URL da função será:
-https://SEU-SITE.netlify.app/api/webhooks/mercadopago
-Não cadastre ainda como webhook ativo: primeiro é necessário concluir a migração de dados e
-testar a função publicada. O evento escolhido no painel é Order (Mercado Pago).
+OBSERVAÇÕES IMPORTANTES
+- Não coloque .env, tokens, chaves ou arquivos privados no GitHub.
+- O Netlify Blobs preserva pedidos e arquivos entre invocações e novos deploys.
+- A geração de áudio que usa FFmpeg e chamadas longas à ElevenLabs pode esbarrar nos limites de duração/tamanho das Functions do Netlify. O fluxo de pagamento e a persistência foram corrigidos; se a produção de comerciais exceder os limites do plano, essa parte precisará rodar em um serviço Node persistente.
+- Para desenvolvimento local: npm install e npm start. Localmente, os dados ficam nas pastas data/ e private/.
 
-MANTER DESENVOLVIMENTO LOCAL
-npm install
-npm start
-
-Este pacote não altera o design do site nem remove as rotas existentes.
+SEGURANÇA
+- Nunca compartilhe o Access Token, ADMIN_PASSWORD, SESSION_SECRET ou arquivo .env.
+- Configure HTTPS e mantenha backups dos arquivos e configurações importantes.

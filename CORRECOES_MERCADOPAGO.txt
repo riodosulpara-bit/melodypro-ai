@@ -1,0 +1,20 @@
+MELODYPRO AI — CORREÇÕES DE PAGAMENTO AUTOMÁTICO
+
+- Persistência de pedidos, configurações, cadastro de faixas e arquivos com Netlify Blobs.
+- Sessão administrativa assinada por cookie para funcionar entre chamadas serverless.
+- Checkout Pro Orders API com redirecionamento de retorno aprovado.
+- Webhook aguarda a consulta autenticada da Order antes de responder sucesso.
+- Liberação protegida dos dois MP3 originais somente após status processed e status_detail accredited, com referência e valor conferidos.
+- Download e arquivos originais/demonstrações protegidos e persistidos no Netlify Blobs.
+- Mantidas a interface, a API Treblo e as rotas ElevenLabs existentes.
+
+ANTES DE PUBLICAR:
+1. Configure ADMIN_PASSWORD e SESSION_SECRET (mínimo 32 caracteres) no Netlify.
+2. Configure PUBLIC_BASE_URL com o endereço HTTPS do site.
+3. Configure TREBLO_API_KEY e ELEVENLABS_API_KEY conforme os serviços que usa.
+4. Salve primeiro o Access Token de TESTE do Mercado Pago no painel administrativo.
+5. Cadastre no Mercado Pago o webhook de Orders para /api/webhooks/mercadopago.
+6. Faça uma compra de teste e confirme a liberação dos dois downloads.
+7. Só depois substitua pelo Access Token de produção.
+
+A validação final de pagamento real depende das credenciais e do teste dentro da conta Mercado Pago do proprietário.

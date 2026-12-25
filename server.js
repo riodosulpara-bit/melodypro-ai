@@ -7,7 +7,7 @@ import os from "os";
 import { spawn } from "child_process";
 import { createRequire } from "module";
 import QRCode from "qrcode";
-import session from "express-session";
+import cookieSession from "cookie-session";
 import multer from "multer";
 import { fileURLToPath } from "url";
 
@@ -19,37 +19,94 @@ const API = "https://api.treblo.com/v1";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, "public");
-const PRIVATE_DIR = path.join(__dirname, "private", "originals");
-const DATA_DIR = path.join(__dirname, "data");
+const USE_NETLIFY_BLOBS = process.env.NETLIFY === "true";
+const PRIVATE_DIR = USE_NETLIFY_BLOBS ? path.join(os.tmpdir(), "melodypro-private") : (process.env.PRIVATE_DIR || path.join(__dirname, "private", "originals"));
+const DATA_DIR = USE_NETLIFY_BLOBS ? path.join(os.tmpdir(), "melodypro-data") : (process.env.DATA_DIR || path.join(__dirname, "data"));
 const ORDERS_FILE = path.join(DATA_DIR, "orders.json");
 const TRACKS_FILE = path.join(DATA_DIR, "tracks.json");
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const COMMERCIAL_DIR = path.join(PRIVATE_DIR, "commercials");
+const UPLOAD_TMP_DIR = path.join(os.tmpdir(), "melodypro-upload");
 const require = createRequire(import.meta.url);
 const commercialJobs = new Map();
 
 fs.mkdirSync(PRIVATE_DIR, {recursive:true});
 fs.mkdirSync(COMMERCIAL_DIR, {recursive:true});
 fs.mkdirSync(DATA_DIR, {recursive:true});
-if (!fs.existsSync(ORDERS_FILE)) fs.writeFileSync(ORDERS_FILE,"[]");
-if (!fs.existsSync(TRACKS_FILE)) fs.writeFileSync(TRACKS_FILE,JSON.stringify({}));
-if (!fs.existsSync(SETTINGS_FILE)) fs.writeFileSync(SETTINGS_FILE,JSON.stringify({pixKey:"",pixName:"",pixCity:"RIO DO SUL",price:15},null,2));
+fs.mkdirSync(UPLOAD_TMP_DIR, {recursive:true});
+if (!USE_NETLIFY_BLOBS) fs.mkdirSync(path.join(PUBLIC_DIR,"demos"), {recursive:true});
+if (!USE_NETLIFY_BLOBS) {
+  if (!fs.existsSync(ORDERS_FILE)) fs.writeFileSync(ORDERS_FILE,"[]");
+  if (!fs.existsSync(TRACKS_FILE)) fs.writeFileSync(TRACKS_FILE,JSON.stringify({}));
+  if (!fs.existsSync(SETTINGS_FILE)) fs.writeFileSync(SETTINGS_FILE,JSON.stringify({pixKey:"",pixName:"",pixCity:"RIO DO SUL",price:15},null,2));
+}
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({extended:true}));
-app.use(session({
-  secret: process.env.SESSION_SECRET || "melodypro-session-secret-change-before-publishing",
-  resave:false, saveUninitialized:false,
-  cookie:{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:8*60*60*1000}
+if (process.env.NODE_ENV === "production" && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
+  throw new Error("Configure SESSION_SECRET com pelo menos 32 caracteres nas variáveis de ambiente.");
+}
+app.use(cookieSession({
+  name: "melodypro_session", keys: [process.env.SESSION_SECRET || "development-only-change-this-session-secret-123456"],
+  httpOnly:true, sameSite:"lax", secure:process.env.NODE_ENV==="production", maxAge:8*60*60*1000
 }));
 app.use(express.static(PUBLIC_DIR));
 
 const readJson=(file,fallback)=>{try{return JSON.parse(fs.readFileSync(file,"utf8"))}catch{return fallback}};
 const writeJson=(file,data)=>fs.writeFileSync(file,JSON.stringify(data,null,2));
-const readOrders=()=>readJson(ORDERS_FILE,[]);
+let blobStorePromise=null;
+async function blobStore(){ if(!USE_NETLIFY_BLOBS) throw new Error("Netlify Blobs não está disponível fora do Netlify."); if(!blobStorePromise){const {getStore}=await import("@netlify/blobs");blobStorePromise=Promise.resolve(getStore("melodypro-ai",{consistency:"strong"}));} return blobStorePromise; }
+async function persistentRead(key, file, fallback){
+  if(USE_NETLIFY_BLOBS){ const store=await blobStore(); const value=await store.get(key,{type:"json",consistency:"strong"}); return value ?? fallback; }
+  return readJson(file,fallback);
+}
+async function persistentWrite(key,file,value){
+  if(USE_NETLIFY_BLOBS){ const store=await blobStore(); await store.setJSON(key,value); return; }
+  writeJson(file,value);
+}
+const readOrders=async()=>{
+  if(!USE_NETLIFY_BLOBS)return readJson(ORDERS_FILE,[]);
+  const store=await blobStore();
+  const {blobs=[]}=await store.list({prefix:"orders/"});
+  const rows=await Promise.all(blobs.map(async item=>await store.get(item.key,{type:"json",consistency:"strong"})));
+  return rows.filter(Boolean);
+};
+const writeOrders=async(value)=>{
+  if(!USE_NETLIFY_BLOBS){writeJson(ORDERS_FILE,value);return;}
+  const store=await blobStore();
+  await Promise.all(value.map(order=>store.setJSON(`orders/${order.id}.json`,order)));
+};
+const readSettings=()=>persistentRead("settings.json",SETTINGS_FILE,{pixKey:"",pixName:"",pixCity:"RIO DO SUL",price:15});
+const writeSettings=(value)=>persistentWrite("settings.json",SETTINGS_FILE,value);
+const readTracks=()=>persistentRead("tracks.json",TRACKS_FILE,{});
+const writeTracks=(value)=>persistentWrite("tracks.json",TRACKS_FILE,value);
+async function saveStoredFile(key, buffer, contentType="audio/mpeg"){
+  if(USE_NETLIFY_BLOBS){ const store=await blobStore(); await store.set(key,buffer,{metadata:{contentType}}); return; }
+  await fs.promises.writeFile(path.join(PRIVATE_DIR,key),buffer);
+}
+async function loadStoredFile(key){
+  if(USE_NETLIFY_BLOBS){ const store=await blobStore(); const value=await store.get(key,{type:"arrayBuffer",consistency:"strong"}); return value ? Buffer.from(value) : null; }
+  const file=path.join(PRIVATE_DIR,key); return fs.existsSync(file)?await fs.promises.readFile(file):null;
+}
+async function savePrivateRef(relativeName, buffer){
+  if(USE_NETLIFY_BLOBS){ const key=`private/${relativeName.replaceAll("\\","/")}`; const store=await blobStore(); const bytes=buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength); await store.set(key,bytes,{metadata:{contentType:"audio/mpeg"}}); return `blob:${key}`; }
+  await fs.promises.mkdir(path.dirname(path.join(PRIVATE_DIR,relativeName)),{recursive:true});
+  await fs.promises.writeFile(path.join(PRIVATE_DIR,relativeName),buffer); return relativeName;
+}
+async function loadPrivateRef(ref){
+  if(!ref)return null;
+  if(String(ref).startsWith("blob:"))return loadStoredFile(String(ref).slice(5));
+  return loadStoredFile(String(ref));
+}
+async function saveUploadRef(ref, buffer, contentType="audio/mpeg"){
+  if(USE_NETLIFY_BLOBS){const key=`uploads/${ref}`;const store=await blobStore();const bytes=buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength);await store.set(key,bytes,{metadata:{contentType}});return `blob:${key}`;}
+  return ref;
+}
+function sendAudio(res,buffer,name){res.setHeader("Content-Type","audio/mpeg");res.setHeader("Content-Disposition",`attachment; filename="${name}"`);return res.send(buffer);}
+
 const isAdmin=(req,res,next)=>req.session?.isAdmin?next():res.status(401).json({error:"Entre como administrador."});
 const upload=multer({storage:multer.diskStorage({
-  destination:(req,file,cb)=>cb(null,file.fieldname.startsWith("demo")?path.join(PUBLIC_DIR,"demos"):PRIVATE_DIR),
+  destination:(req,file,cb)=>cb(null,USE_NETLIFY_BLOBS?UPLOAD_TMP_DIR:(file.fieldname.startsWith("demo")?path.join(PUBLIC_DIR,"demos"):PRIVATE_DIR)),
   filename:(req,file,cb)=>cb(null,file.fieldname+"-"+Date.now()+path.extname(file.originalname).toLowerCase())
 }),limits:{fileSize:35*1024*1024},fileFilter:(req,file,cb)=>cb(null,file.mimetype.startsWith("audio/"))});
 
@@ -60,40 +117,41 @@ function treBloHeaders(){
 
 // Login administrativo: a senha fica no servidor, nunca no JavaScript público.
 app.post("/api/admin/login",(req,res)=>{
-  const configured=process.env.ADMIN_PASSWORD || "Vagner2026@";
+  const configured=process.env.ADMIN_PASSWORD;
+  if(!configured)return res.status(503).json({error:"Configure ADMIN_PASSWORD nas variáveis de ambiente do servidor."});
   if(String(req.body.password||"")!==configured)return res.status(401).json({error:"Senha incorreta."});
   req.session.isAdmin=true;res.json({ok:true});
 });
 app.get("/api/admin/me",(req,res)=>res.json({authenticated:!!req.session.isAdmin}));
-app.post("/api/admin/logout",(req,res)=>req.session.destroy(()=>res.json({ok:true})));
-app.get("/api/admin/status",isAdmin,(req,res)=>res.json({trebloConfigured:!!process.env.TREBLO_API_KEY,pix:readJson(SETTINGS_FILE,{pixKey:"",pixName:"",pixCity:"RIO DO SUL",price:15})}));
-app.get("/api/admin/mercadopago",isAdmin,(_req,res)=>{const cfg=readJson(SETTINGS_FILE,{});res.json({configured:!!(cfg.mercadoPagoAccessToken||process.env.MERCADOPAGO_ACCESS_TOKEN),webhookPath:"/api/webhooks/mercadopago"});});
-app.post("/api/admin/mercadopago",isAdmin,(req,res)=>{const token=String(req.body.accessToken||"").trim();if(token&&token.length<20)return res.status(400).json({error:"Access Token parece incompleto."});const cfg=readJson(SETTINGS_FILE,{});if(token)cfg.mercadoPagoAccessToken=token;writeJson(SETTINGS_FILE,cfg);res.json({ok:true,message:"Access Token do Mercado Pago salvo no servidor."});});
+app.post("/api/admin/logout",(req,res)=>{req.session=null;res.json({ok:true});});
+app.get("/api/admin/status",isAdmin,async(req,res)=>res.json({trebloConfigured:!!process.env.TREBLO_API_KEY,pix:await readSettings()}));
+app.get("/api/admin/mercadopago",isAdmin,async(_req,res)=>{const cfg=await readSettings();res.json({configured:!!(cfg.mercadoPagoAccessToken||process.env.MERCADOPAGO_ACCESS_TOKEN),webhookPath:"/api/webhooks/mercadopago"});});
+app.post("/api/admin/mercadopago",isAdmin,async(req,res)=>{const token=String(req.body.accessToken||"").trim();if(token&&token.length<20)return res.status(400).json({error:"Access Token parece incompleto."});const cfg=await readSettings();if(token)cfg.mercadoPagoAccessToken=token;await writeSettings(cfg);res.json({ok:true,message:"Access Token do Mercado Pago salvo no armazenamento persistente."});});
 // Configuração ElevenLabs: chave guardada no servidor, acessível somente ao administrador.
-app.get("/api/admin/elevenlabs",isAdmin,(_req,res)=>{
-  const cfg=readJson(SETTINGS_FILE,{});
+app.get("/api/admin/elevenlabs",isAdmin,async(_req,res)=>{
+  const cfg=await readSettings();
   res.json({configured:!!(cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY),
     voiceId:cfg.elevenLabsVoiceId||process.env.ELEVENLABS_VOICE_ID||"pCiDQvKdQQYb0sqs9nxv"});
 });
-app.post("/api/admin/elevenlabs",isAdmin,(req,res)=>{
+app.post("/api/admin/elevenlabs",isAdmin,async(req,res)=>{
   const apiKey=String(req.body.apiKey||"").trim();
   const voiceId=String(req.body.voiceId||"").trim();
   if(apiKey && apiKey.length<20)return res.status(400).json({error:"A chave API parece incompleta."});
   if(!voiceId)return res.status(400).json({error:"Informe o Voice ID da sua voz."});
-  const cfg=readJson(SETTINGS_FILE,{pixKey:"",pixName:"",pixCity:"RIO DO SUL",price:15});
+  const cfg=await readSettings();
   if(apiKey)cfg.elevenLabsApiKey=apiKey;
   cfg.elevenLabsVoiceId=voiceId;
-  writeJson(SETTINGS_FILE,cfg);
+  await writeSettings(cfg);
   res.json({ok:true,message:"Configuração ElevenLabs salva com segurança no servidor."});
 });
 // Catálogo de vozes: vozes da conta + biblioteca compartilhada ElevenLabs.
-app.get("/api/voices",async(req,res)=>{try{const cfg=readJson(SETTINGS_FILE,{});const key=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;if(!key)return res.status(503).json({error:"Configure a chave ElevenLabs na Administração."});const search=String(req.query.search||"").slice(0,80);const ownUrl=new URL("https://api.elevenlabs.io/v2/voices");ownUrl.searchParams.set("page_size","100");if(search)ownUrl.searchParams.set("search",search);const ownR=await fetch(ownUrl,{headers:{"xi-api-key":key}});const ownD=await ownR.json().catch(()=>({}));if(!ownR.ok)return res.status(502).json({error:ownD.detail?.message||ownD.detail||"Não foi possível listar as vozes da conta."});const own=(ownD.voices||[]).map(v=>({voice_id:v.voice_id,name:v.name,category:v.category||"Minha biblioteca",preview_url:v.preview_url||null,source:"account",labels:v.labels||{}}));const sharedUrl=new URL("https://api.elevenlabs.io/v1/shared-voices");sharedUrl.searchParams.set("page_size","100");if(search)sharedUrl.searchParams.set("search",search);const sharedR=await fetch(sharedUrl,{headers:{"xi-api-key":key}});const sharedD=await sharedR.json().catch(()=>({}));const shared=sharedR.ok?(sharedD.voices||[]).map(v=>({voice_id:v.voice_id,name:v.name,category:v.category||"Biblioteca ElevenLabs",preview_url:v.preview_url||null,source:"shared",public_owner_id:v.public_owner_id,labels:v.labels||{}})):[];const seen=new Set();const voices=[...own,...shared].filter(v=>v.voice_id&&!seen.has(v.voice_id)&&seen.add(v.voice_id));res.json({voices,hasMore:!!(ownD.has_more||sharedD.has_more)});}catch(e){console.error("ElevenLabs voices",e);res.status(500).json({error:"Erro ao consultar a biblioteca de vozes ElevenLabs."});}});
-app.post("/api/voices/activate",async(req,res)=>{try{const {voiceId,publicOwnerId}=req.body||{};if(!/^[\w-]{5,100}$/.test(String(voiceId||"")))return res.status(400).json({error:"Voice ID inválido."});const cfg=readJson(SETTINGS_FILE,{});const key=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;if(!key)return res.status(503).json({error:"ElevenLabs não configurado."});if(publicOwnerId){const r=await fetch(`https://api.elevenlabs.io/v1/voices/add/${encodeURIComponent(publicOwnerId)}/${encodeURIComponent(voiceId)}`,{method:"POST",headers:{"xi-api-key":key,"Content-Type":"application/json"},body:JSON.stringify({new_name:`MelodyPro ${voiceId}`,bookmarked:true})});const d=await r.json().catch(()=>({}));if(!r.ok&&r.status!==409)return res.status(502).json({error:d.detail?.message||d.detail||"Não foi possível adicionar essa voz à sua conta ElevenLabs."});res.json({voiceId:d.voice_id||voiceId});return;}res.json({voiceId});}catch(e){console.error(e);res.status(500).json({error:"Erro ao ativar voz."});}});
+app.get("/api/voices",async(req,res)=>{try{const cfg=await readSettings();const key=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;if(!key)return res.status(503).json({error:"Configure a chave ElevenLabs na Administração."});const search=String(req.query.search||"").slice(0,80);const ownUrl=new URL("https://api.elevenlabs.io/v2/voices");ownUrl.searchParams.set("page_size","100");if(search)ownUrl.searchParams.set("search",search);const ownR=await fetch(ownUrl,{headers:{"xi-api-key":key}});const ownD=await ownR.json().catch(()=>({}));if(!ownR.ok)return res.status(502).json({error:ownD.detail?.message||ownD.detail||"Não foi possível listar as vozes da conta."});const own=(ownD.voices||[]).map(v=>({voice_id:v.voice_id,name:v.name,category:v.category||"Minha biblioteca",preview_url:v.preview_url||null,source:"account",labels:v.labels||{}}));const sharedUrl=new URL("https://api.elevenlabs.io/v1/shared-voices");sharedUrl.searchParams.set("page_size","100");if(search)sharedUrl.searchParams.set("search",search);const sharedR=await fetch(sharedUrl,{headers:{"xi-api-key":key}});const sharedD=await sharedR.json().catch(()=>({}));const shared=sharedR.ok?(sharedD.voices||[]).map(v=>({voice_id:v.voice_id,name:v.name,category:v.category||"Biblioteca ElevenLabs",preview_url:v.preview_url||null,source:"shared",public_owner_id:v.public_owner_id,labels:v.labels||{}})):[];const seen=new Set();const voices=[...own,...shared].filter(v=>v.voice_id&&!seen.has(v.voice_id)&&seen.add(v.voice_id));res.json({voices,hasMore:!!(ownD.has_more||sharedD.has_more)});}catch(e){console.error("ElevenLabs voices",e);res.status(500).json({error:"Erro ao consultar a biblioteca de vozes ElevenLabs."});}});
+app.post("/api/voices/activate",async(req,res)=>{try{const {voiceId,publicOwnerId}=req.body||{};if(!/^[\w-]{5,100}$/.test(String(voiceId||"")))return res.status(400).json({error:"Voice ID inválido."});const cfg=await readSettings();const key=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;if(!key)return res.status(503).json({error:"ElevenLabs não configurado."});if(publicOwnerId){const r=await fetch(`https://api.elevenlabs.io/v1/voices/add/${encodeURIComponent(publicOwnerId)}/${encodeURIComponent(voiceId)}`,{method:"POST",headers:{"xi-api-key":key,"Content-Type":"application/json"},body:JSON.stringify({new_name:`MelodyPro ${voiceId}`,bookmarked:true})});const d=await r.json().catch(()=>({}));if(!r.ok&&r.status!==409)return res.status(502).json({error:d.detail?.message||d.detail||"Não foi possível adicionar essa voz à sua conta ElevenLabs."});res.json({voiceId:d.voice_id||voiceId});return;}res.json({voiceId});}catch(e){console.error(e);res.status(500).json({error:"Erro ao ativar voz."});}});
 
 // Geração de locução: usa chave e Voice ID armazenados no servidor.
 app.post("/api/locucao",async(req,res)=>{
   try{
-    const cfg=readJson(SETTINGS_FILE,{});
+    const cfg=await readSettings();
     const apiKey=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;
     const voiceId=String(req.body?.voiceId||cfg.elevenLabsVoiceId||process.env.ELEVENLABS_VOICE_ID||"pCiDQvKdQQYb0sqs9nxv").trim();
     const texto=String(req.body?.texto||"").trim();
@@ -128,31 +186,35 @@ app.post("/api/locucao",async(req,res)=>{
   }catch(e){console.error(e);res.status(500).json({error:"Erro interno ao gerar a locução."});}
 });
 
-app.post("/api/admin/pix",isAdmin,(req,res)=>{
+app.post("/api/admin/pix",isAdmin,async(req,res)=>{
   const {pixKey,pixName,pixCity}=req.body||{};
   if(!String(pixKey||"").trim()||!String(pixName||"").trim())return res.status(400).json({error:"Informe a chave PIX e o nome do recebedor."});
   // Preserve all existing settings (especially the ElevenLabs API key and Voice ID).
-  const cfg=readJson(SETTINGS_FILE,{});
+  const cfg=await readSettings();
   cfg.pixKey=String(pixKey).trim();
   cfg.pixName=String(pixName).trim().slice(0,25);
   cfg.pixCity=String(pixCity||"RIO DO SUL").trim().slice(0,15).toUpperCase();
   cfg.price=15;
-  writeJson(SETTINGS_FILE,cfg);
+  await writeSettings(cfg);
   res.json({ok:true,message:"Dados PIX salvos sem apagar as configurações da ElevenLabs."});
 });
-app.get("/api/admin/orders",isAdmin,(req,res)=>res.json(readOrders()));
+app.get("/api/admin/orders",isAdmin,async(req,res)=>res.json(await readOrders()));
 app.post("/api/admin/tracks",isAdmin,(req,res,next)=>upload.fields([
   {name:"demo1",maxCount:1},{name:"original1",maxCount:1},{name:"demo2",maxCount:1},{name:"original2",maxCount:1}
-])(req,res,err=>{if(err)return res.status(400).json({error:err.message});next()}),(req,res)=>{
+])(req,res,err=>{if(err)return res.status(400).json({error:err.message});next()}),async(req,res)=>{
   const required=["demo1","original1","demo2","original2"];
   if(required.some(k=>!req.files?.[k]?.[0]))return res.status(400).json({error:"Envie os quatro arquivos: duas demonstrações e dois originais."});
-  const tracks=readJson(TRACKS_FILE,{});
+  const tracks=await readTracks();
   for(const k of required){
     const f=req.files[k][0];
-    if(k.startsWith("demo")) tracks[k]="/demos/"+f.filename;
+    if(USE_NETLIFY_BLOBS){
+      const bytes=await fs.promises.readFile(f.path);
+      tracks[k]=await saveUploadRef(`${k}-${f.filename}`,bytes,f.mimetype||"audio/mpeg");
+      await fs.promises.rm(f.path,{force:true});
+    } else if(k.startsWith("demo")) tracks[k]="/demos/"+f.filename;
     else tracks[k]=f.filename;
   }
-  writeJson(TRACKS_FILE,tracks);
+  await writeTracks(tracks);
   res.json({ok:true,message:"As duas faixas foram cadastradas."});
 });
 
@@ -183,8 +245,8 @@ app.get("/api/status/:taskId",async(req,res)=>{
 app.get("/api/credits",async(_req,res)=>{try{const r=await fetch(`${API}/credits/balance`,{headers:treBloHeaders()});res.status(r.status).json(await r.json());}catch(e){res.status(e.status||500).json({error:e.message});}});
 
 // Mercado Pago PIX: pagamento real, webhook e verificação no servidor.
-async function mpRequest(url,options={}){const cfg=readJson(SETTINGS_FILE,{});const token=cfg.mercadoPagoAccessToken||process.env.MERCADOPAGO_ACCESS_TOKEN;if(!token){const e=new Error("Configure o Access Token do Mercado Pago na Administração.");e.status=503;throw e;}return fetch(url,{...options,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...(options.headers||{})}});}
-async function syncMercadoPagoPayment(paymentId){const r=await mpRequest(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`);const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.message||"Falha ao consultar pagamento no Mercado Pago.");const orders=readOrders();const order=orders.find(o=>o.paymentId===String(d.id)||o.id===d.external_reference);if(!order)return null;if(Number(d.transaction_amount)!==Number(order.amount))return order;if(d.status==="approved"&&d.external_reference===order.id){order.status="approved";order.approvedAt=new Date().toISOString();order.paymentMethod="PIX Mercado Pago";order.paymentId=String(d.id);writeJson(ORDERS_FILE,orders);}else if(["rejected","cancelled","refunded","charged_back"].includes(d.status)){order.status=d.status;writeJson(ORDERS_FILE,orders);}return order;}
+async function mpRequest(url,options={}){const cfg=await readSettings();const token=cfg.mercadoPagoAccessToken||process.env.MERCADOPAGO_ACCESS_TOKEN;if(!token){const e=new Error("Configure o Access Token do Mercado Pago na Administração.");e.status=503;throw e;}return fetch(url,{...options,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...(options.headers||{})}});}
+async function syncMercadoPagoPayment(paymentId){const r=await mpRequest(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`);const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.message||"Falha ao consultar pagamento no Mercado Pago.");const orders=await readOrders();const order=orders.find(o=>o.paymentId===String(d.id)||o.id===d.external_reference);if(!order)return null;if(Number(d.transaction_amount)!==Number(order.amount))return order;if(d.status==="approved"&&d.external_reference===order.id){order.status="approved";order.approvedAt=new Date().toISOString();order.paymentMethod="PIX Mercado Pago";order.paymentId=String(d.id);await writeOrders(orders);}else if(["rejected","cancelled","refunded","charged_back"].includes(d.status)){order.status=d.status;await writeOrders(orders);}return order;}
 
 // Checkout Pro moderno via Orders API (/v1/orders).
 async function syncMercadoPagoOrder(localOrder){
@@ -192,15 +254,15 @@ async function syncMercadoPagoOrder(localOrder){
   const d=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(d.message||"Falha ao consultar order do Mercado Pago.");
   if(d.external_reference!==localOrder.id || Number(d.total_amount)!==Number(localOrder.amount)) return localOrder;
-  const orders=readOrders(); const saved=orders.find(o=>o.id===localOrder.id);
+  const orders=await readOrders(); const saved=orders.find(o=>o.id===localOrder.id);
   if(!saved) return null;
   if(d.status==="processed" && d.status_detail==="accredited"){
     saved.status="approved"; saved.approvedAt=new Date().toISOString();
-  } else if(["failed","canceled","refunded"].includes(d.status)){
+  } else if(["failed","canceled","expired","refunded","charged_back"].includes(d.status)){
     saved.status=d.status;
   }
   saved.mpStatus=d.status; saved.mpStatusDetail=d.status_detail;
-  writeJson(ORDERS_FILE,orders); return saved;
+  await writeOrders(orders); return saved;
 }
 app.post("/api/checkout-pro/create",async(req,res)=>{
   try{
@@ -208,7 +270,7 @@ app.post("/api/checkout-pro/create",async(req,res)=>{
     const kind=String(req.body?.kind||"tracks");
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({error:"Informe um e-mail válido."});
     if(!["tracks","simple-commercial","commercial"].includes(kind)) return res.status(400).json({error:"Produto inválido."});
-    const cfg=readJson(SETTINGS_FILE,{});
+    const cfg=await readSettings();
     if(!(cfg.mercadoPagoAccessToken||process.env.MERCADOPAGO_ACCESS_TOKEN)) return res.status(503).json({error:"Configure o Access Token de teste do Mercado Pago na Administração."});
     const amount=kind==="tracks"?15:(kind==="simple-commercial"?15:25);
     const title=kind==="tracks"?"Duas músicas originais — MelodyPro AI":kind==="simple-commercial"?"Locução simples — MelodyPro AI":"Comercial produzido — MelodyPro AI";
@@ -220,7 +282,7 @@ app.post("/api/checkout-pro/create",async(req,res)=>{
       total_amount:amount.toFixed(2), external_reference:localId, description:title,
       payer:{email},
       items:[{title,quantity:1,unit_price:amount.toFixed(2)}],
-      config:{online:{callback_url:`${base}/?checkout=return`,success_url:`${base}/?checkout=success&order=${localId}`,failure_url:`${base}/?checkout=failure&order=${localId}`,pending_url:`${base}/?checkout=pending&order=${localId}`}}
+      config:{online:{callback_url:`${base}/?checkout=return`,success_url:`${base}/?checkout=success&order=${localId}`,failure_url:`${base}/?checkout=failure&order=${localId}`,pending_url:`${base}/?checkout=pending&order=${localId}`,auto_return:"approved"}}
     };
     const r=await mpRequest("https://api.mercadopago.com/v1/orders",{
       method:"POST",headers:{"X-Idempotency-Key":localId},
@@ -229,39 +291,41 @@ app.post("/api/checkout-pro/create",async(req,res)=>{
     const d=await r.json().catch(()=>({}));
     if(!r.ok){console.error("Checkout Pro order",r.status,d);return res.status(502).json({error:d.message||d.cause?.[0]?.description||"Não foi possível criar o checkout."});}
     if(!d.id||!d.checkout_url) return res.status(502).json({error:"Mercado Pago não retornou o endereço de checkout."});
-    const orders=readOrders();
+    const orders=await readOrders();
     orders.push({id:localId,mpOrderId:String(d.id),type:kind,status:"pending",amount,createdAt:new Date().toISOString(),paymentMethod:"Checkout Pro",payerEmail:email});
-    writeJson(ORDERS_FILE,orders);
+    await writeOrders(orders);
     res.json({orderId:localId,checkoutUrl:d.checkout_url});
   }catch(e){console.error("Checkout Pro",e);res.status(e.status||500).json({error:e.message||"Erro ao criar checkout."});}
 });
 app.get("/api/checkout-pro/status/:orderId",async(req,res)=>{
-  const local=readOrders().find(o=>o.id===req.params.orderId);
+  const local=(await readOrders()).find(o=>o.id===req.params.orderId);
   if(!local) return res.status(404).json({error:"Pedido não encontrado."});
   if(local.mpOrderId && local.status==="pending"){
     try{await syncMercadoPagoOrder(local);}catch(e){console.error("Checkout Pro status",e.message);}
   }
-  const updated=readOrders().find(o=>o.id===req.params.orderId);
+  const updated=(await readOrders()).find(o=>o.id===req.params.orderId);
   res.json({status:updated?.status||"pending",paid:updated?.status==="approved"});
 });
 
-app.post("/api/payment/create",async(req,res)=>{try{const email=String(req.body?.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res.status(400).json({error:"Informe um e-mail válido para gerar o PIX."});const cfg=readJson(SETTINGS_FILE,{});if(!(cfg.mercadoPagoAccessToken||process.env.MERCADOPAGO_ACCESS_TOKEN))return res.status(503).json({error:"O administrador ainda precisa configurar o Access Token do Mercado Pago."});const orderId=crypto.randomUUID();const amount=15;const payload={transaction_amount:amount,description:"Liberação das duas músicas originais — MelodyPro AI",payment_method_id:"pix",payer:{email},external_reference:orderId,notification_url:`${String(process.env.PUBLIC_BASE_URL||`${req.protocol}://${req.get("host")}`).replace(/\/$/,"")}/api/webhooks/mercadopago`};if(!payload.notification_url.startsWith("https://"))delete payload.notification_url;const r=await mpRequest("https://api.mercadopago.com/v1/payments",{method:"POST",headers:{"X-Idempotency-Key":orderId},body:JSON.stringify(payload)});const d=await r.json().catch(()=>({}));if(!r.ok){console.error("Mercado Pago create",r.status,d);return res.status(502).json({error:d.message||d.cause?.[0]?.description||"Mercado Pago não conseguiu criar o PIX. Confira as credenciais."});}const tx=d.point_of_interaction?.transaction_data;if(!tx?.qr_code)return res.status(502).json({error:"Mercado Pago não retornou o QR Code PIX."});const orders=readOrders();orders.push({id:orderId,status:"pending",amount,createdAt:new Date().toISOString(),paymentMethod:"PIX Mercado Pago",paymentId:String(d.id),payerEmail:email});writeJson(ORDERS_FILE,orders);res.json({orderId,pixCode:tx.qr_code,qr:tx.qr_code_base64?`data:image/png;base64,${tx.qr_code_base64}`:null,ticketUrl:tx.ticket_url});}catch(e){console.error(e);res.status(e.status||500).json({error:e.message||"Não foi possível gerar o PIX."});}});
-app.post("/api/commercial/payment/create",async(req,res)=>{try{const email=String(req.body?.email||"").trim().toLowerCase();const kind=String(req.body?.kind||"produced");if(!["simple","produced"].includes(kind))return res.status(400).json({error:"Tipo de produção inválido."});if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res.status(400).json({error:"Informe um e-mail válido para gerar o PIX."});const cfg=readJson(SETTINGS_FILE,{});if(!(cfg.mercadoPagoAccessToken||process.env.MERCADOPAGO_ACCESS_TOKEN))return res.status(503).json({error:"O administrador ainda precisa configurar o Access Token do Mercado Pago."});const orderId=crypto.randomUUID();const amount=kind==="simple"?15:25;const base=String(process.env.PUBLIC_BASE_URL||`${req.protocol}://${req.get("host")}`).replace(/\/$/,"");const description=kind==="simple"?"Locução simples sem trilha — MelodyPro AI":"Comercial produzido com voz, trilha e mixagem — MelodyPro AI";const payload={transaction_amount:amount,description,payment_method_id:"pix",payer:{email},external_reference:orderId,notification_url:`${base}/api/webhooks/mercadopago`};if(!payload.notification_url.startsWith("https://"))delete payload.notification_url;const r=await mpRequest("https://api.mercadopago.com/v1/payments",{method:"POST",headers:{"X-Idempotency-Key":orderId},body:JSON.stringify(payload)});const d=await r.json().catch(()=>({}));if(!r.ok){console.error("Mercado Pago commercial create",r.status,d);return res.status(502).json({error:d.message||d.cause?.[0]?.description||"Mercado Pago não conseguiu criar o PIX da produção."});}const tx=d.point_of_interaction?.transaction_data;if(!tx?.qr_code)return res.status(502).json({error:"Mercado Pago não retornou o QR Code PIX."});const orders=readOrders();orders.push({id:orderId,type:kind==="simple"?"simple-commercial":"commercial",status:"pending",amount,createdAt:new Date().toISOString(),paymentMethod:"PIX Mercado Pago",paymentId:String(d.id),payerEmail:email});writeJson(ORDERS_FILE,orders);res.json({orderId,pixCode:tx.qr_code,qr:tx.qr_code_base64?`data:image/png;base64,${tx.qr_code_base64}`:null,ticketUrl:tx.ticket_url,amount,kind});}catch(e){console.error(e);res.status(e.status||500).json({error:e.message||"Não foi possível gerar o PIX da produção."});}});
+app.post("/api/payment/create",async(req,res)=>{try{const email=String(req.body?.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res.status(400).json({error:"Informe um e-mail válido para gerar o PIX."});const cfg=await readSettings();if(!(cfg.mercadoPagoAccessToken||process.env.MERCADOPAGO_ACCESS_TOKEN))return res.status(503).json({error:"O administrador ainda precisa configurar o Access Token do Mercado Pago."});const orderId=crypto.randomUUID();const amount=15;const payload={transaction_amount:amount,description:"Liberação das duas músicas originais — MelodyPro AI",payment_method_id:"pix",payer:{email},external_reference:orderId,notification_url:`${String(process.env.PUBLIC_BASE_URL||`${req.protocol}://${req.get("host")}`).replace(/\/$/,"")}/api/webhooks/mercadopago`};if(!payload.notification_url.startsWith("https://"))delete payload.notification_url;const r=await mpRequest("https://api.mercadopago.com/v1/payments",{method:"POST",headers:{"X-Idempotency-Key":orderId},body:JSON.stringify(payload)});const d=await r.json().catch(()=>({}));if(!r.ok){console.error("Mercado Pago create",r.status,d);return res.status(502).json({error:d.message||d.cause?.[0]?.description||"Mercado Pago não conseguiu criar o PIX. Confira as credenciais."});}const tx=d.point_of_interaction?.transaction_data;if(!tx?.qr_code)return res.status(502).json({error:"Mercado Pago não retornou o QR Code PIX."});const orders=await readOrders();orders.push({id:orderId,status:"pending",amount,createdAt:new Date().toISOString(),paymentMethod:"PIX Mercado Pago",paymentId:String(d.id),payerEmail:email});await writeOrders(orders);res.json({orderId,pixCode:tx.qr_code,qr:tx.qr_code_base64?`data:image/png;base64,${tx.qr_code_base64}`:null,ticketUrl:tx.ticket_url});}catch(e){console.error(e);res.status(e.status||500).json({error:e.message||"Não foi possível gerar o PIX."});}});
+app.post("/api/commercial/payment/create",async(req,res)=>{try{const email=String(req.body?.email||"").trim().toLowerCase();const kind=String(req.body?.kind||"produced");if(!["simple","produced"].includes(kind))return res.status(400).json({error:"Tipo de produção inválido."});if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res.status(400).json({error:"Informe um e-mail válido para gerar o PIX."});const cfg=await readSettings();if(!(cfg.mercadoPagoAccessToken||process.env.MERCADOPAGO_ACCESS_TOKEN))return res.status(503).json({error:"O administrador ainda precisa configurar o Access Token do Mercado Pago."});const orderId=crypto.randomUUID();const amount=kind==="simple"?15:25;const base=String(process.env.PUBLIC_BASE_URL||`${req.protocol}://${req.get("host")}`).replace(/\/$/,"");const description=kind==="simple"?"Locução simples sem trilha — MelodyPro AI":"Comercial produzido com voz, trilha e mixagem — MelodyPro AI";const payload={transaction_amount:amount,description,payment_method_id:"pix",payer:{email},external_reference:orderId,notification_url:`${base}/api/webhooks/mercadopago`};if(!payload.notification_url.startsWith("https://"))delete payload.notification_url;const r=await mpRequest("https://api.mercadopago.com/v1/payments",{method:"POST",headers:{"X-Idempotency-Key":orderId},body:JSON.stringify(payload)});const d=await r.json().catch(()=>({}));if(!r.ok){console.error("Mercado Pago commercial create",r.status,d);return res.status(502).json({error:d.message||d.cause?.[0]?.description||"Mercado Pago não conseguiu criar o PIX da produção."});}const tx=d.point_of_interaction?.transaction_data;if(!tx?.qr_code)return res.status(502).json({error:"Mercado Pago não retornou o QR Code PIX."});const orders=await readOrders();orders.push({id:orderId,type:kind==="simple"?"simple-commercial":"commercial",status:"pending",amount,createdAt:new Date().toISOString(),paymentMethod:"PIX Mercado Pago",paymentId:String(d.id),payerEmail:email});await writeOrders(orders);res.json({orderId,pixCode:tx.qr_code,qr:tx.qr_code_base64?`data:image/png;base64,${tx.qr_code_base64}`:null,ticketUrl:tx.ticket_url,amount,kind});}catch(e){console.error(e);res.status(e.status||500).json({error:e.message||"Não foi possível gerar o PIX da produção."});}});
 app.post("/api/webhooks/mercadopago",async(req,res)=>{
-  res.sendStatus(200);
   try{
-    const topic=String(req.query.type||req.body?.type||req.body?.action||"");
+    const topic=String(req.query.type||req.body?.type||req.body?.action||"").toLowerCase();
     const resourceId=String(req.query["data.id"]||req.body?.data?.id||req.body?.id||"");
-    if(!resourceId)return;
-    if(topic.includes("order") || topic.includes("orders_v2")){
-      const local=readOrders().find(o=>o.mpOrderId===resourceId);
-      if(local) await syncMercadoPagoOrder(local);
+    if(!resourceId)return res.sendStatus(200);
+    const orders=await readOrders();
+    const localOrder=orders.find(o=>o.mpOrderId===resourceId);
+    if(topic.includes("order") || topic.includes("orders_v2") || localOrder){
+      if(localOrder) await syncMercadoPagoOrder(localOrder);
+      else return res.sendStatus(200);
     } else {
       await syncMercadoPagoPayment(resourceId);
     }
-  }catch(e){console.error("Mercado Pago webhook",e.message);}
+    return res.sendStatus(200);
+  }catch(e){console.error("Mercado Pago webhook",e.message);return res.sendStatus(500);}
 });
-app.get("/api/payment/status/:orderId",async(req,res)=>{const order=readOrders().find(x=>x.id===req.params.orderId);if(!order)return res.status(404).json({error:"Pedido não encontrado."});if(order.status==="pending"&&order.paymentId){try{await syncMercadoPagoPayment(order.paymentId);}catch(e){console.error("Payment status sync",e.message);}}const updated=readOrders().find(x=>x.id===req.params.orderId);res.json({status:updated?.status||"pending",paid:updated?.status==="approved"});});
+app.get("/api/payment/status/:orderId",async(req,res)=>{const order=(await readOrders()).find(x=>x.id===req.params.orderId);if(!order)return res.status(404).json({error:"Pedido não encontrado."});if(order.status==="pending"&&order.paymentId){try{await syncMercadoPagoPayment(order.paymentId);}catch(e){console.error("Payment status sync",e.message);}}const updated=(await readOrders()).find(x=>x.id===req.params.orderId);res.json({status:updated?.status||"pending",paid:updated?.status==="approved"});});
 
 // Prévia gratuita para o cliente ouvir antes da compra. Limite de 30s e marca-d'água falada.
 const commercialPreviewHits = new Map();
@@ -270,7 +334,7 @@ app.post("/api/commercial/preview",async(req,res)=>{
   const now=Date.now();const recent=(commercialPreviewHits.get(ip)||[]).filter(t=>now-t<10*60*1000);
   if(recent.length>=3)return res.status(429).json({error:"Limite de 3 prévias a cada 10 minutos. Aguarde um pouco e tente novamente."});
   recent.push(now);commercialPreviewHits.set(ip,recent);
-  const cfg=readJson(SETTINGS_FILE,{});const apiKey=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;
+  const cfg=await readSettings();const apiKey=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;
   const voiceId=String(req.body?.voiceId||cfg.elevenLabsVoiceId||process.env.ELEVENLABS_VOICE_ID||"").trim();
   const texto=String(req.body?.texto||"").trim();const kind=req.body?.kind==="produced"?"produced":"simple";
   const musicStyle=String(req.body?.musicStyle||"carro-som");const energy=String(req.body?.energy||"alta");
@@ -327,16 +391,16 @@ app.post("/api/commercial/preview",async(req,res)=>{
   }catch(e){if(work)fs.promises.rm(work,{recursive:true,force:true}).catch(()=>{});console.error("Commercial preview",e);res.status(e.status||500).json({error:e.message||"Não foi possível criar a prévia. Confira a configuração ElevenLabs."});}
 });
 
-app.post("/api/commercial/generate-simple",async(req,res)=>{const orderId=String(req.body?.orderId||"");const order=readOrders().find(o=>o.id===orderId&&o.type==="simple-commercial"&&o.status==="approved");if(!order)return res.status(402).json({error:"O PIX de R$ 15,00 ainda não foi confirmado."});if(order.generatedFile){const saved=path.join(PRIVATE_DIR,order.generatedFile);if(fs.existsSync(saved))return res.download(saved,"MelodyPro_locucao_simples.mp3");}try{const cfg=readJson(SETTINGS_FILE,{});const apiKey=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;const voiceId=String(req.body?.voiceId||cfg.elevenLabsVoiceId||process.env.ELEVENLABS_VOICE_ID||"").trim();const texto=String(req.body?.texto||"").trim();if(!apiKey)return res.status(503).json({error:"Configure a chave ElevenLabs na Administração."});if(!voiceId||!texto)return res.status(400).json({error:"Selecione uma voz e informe o texto."});if(texto.length>3000)return res.status(400).json({error:"O texto pode ter no máximo 3.000 caracteres."});const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{method:"POST",headers:{"xi-api-key":apiKey,"Content-Type":"application/json","Accept":"audio/mpeg"},body:JSON.stringify({text:texto,model_id:"eleven_multilingual_v2"})});if(!upstream.ok){const detail=await upstream.text().catch(()=>"");console.error("Simple commercial TTS",upstream.status,detail.slice(0,400));return res.status(502).json({error:`Falha na locução ElevenLabs (HTTP ${upstream.status}). Confira a chave, a voz e os créditos.`});}const buffer=Buffer.from(await upstream.arrayBuffer());const fileName=`simple-${orderId}.mp3`;const finalPath=path.join(COMMERCIAL_DIR,fileName);await fs.promises.writeFile(finalPath,buffer);const orders=readOrders();const idx=orders.findIndex(o=>o.id===orderId);if(idx>=0){orders[idx].generatedFile=path.join("commercials",fileName);orders[idx].generatedAt=new Date().toISOString();writeJson(ORDERS_FILE,orders);}return res.download(finalPath,"MelodyPro_locucao_simples.mp3");}catch(e){console.error("Simple commercial generation",e);return res.status(500).json({error:"Não foi possível gerar a locução simples. Confira os créditos e tente novamente."});}});
+app.post("/api/commercial/generate-simple",async(req,res)=>{const orderId=String(req.body?.orderId||"");const order=(await readOrders()).find(o=>o.id===orderId&&o.type==="simple-commercial"&&o.status==="approved");if(!order)return res.status(402).json({error:"O PIX de R$ 15,00 ainda não foi confirmado."});if(order.generatedFile){const saved=await loadPrivateRef(order.generatedFile);if(saved)return sendAudio(res,saved,"MelodyPro_locucao_simples.mp3");}try{const cfg=await readSettings();const apiKey=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;const voiceId=String(req.body?.voiceId||cfg.elevenLabsVoiceId||process.env.ELEVENLABS_VOICE_ID||"").trim();const texto=String(req.body?.texto||"").trim();if(!apiKey)return res.status(503).json({error:"Configure a chave ElevenLabs na Administração."});if(!voiceId||!texto)return res.status(400).json({error:"Selecione uma voz e informe o texto."});if(texto.length>3000)return res.status(400).json({error:"O texto pode ter no máximo 3.000 caracteres."});const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{method:"POST",headers:{"xi-api-key":apiKey,"Content-Type":"application/json","Accept":"audio/mpeg"},body:JSON.stringify({text:texto,model_id:"eleven_multilingual_v2"})});if(!upstream.ok){const detail=await upstream.text().catch(()=>"");console.error("Simple commercial TTS",upstream.status,detail.slice(0,400));return res.status(502).json({error:`Falha na locução ElevenLabs (HTTP ${upstream.status}). Confira a chave, a voz e os créditos.`});}const buffer=Buffer.from(await upstream.arrayBuffer());const fileName=`simple-${orderId}.mp3`;const generatedRef=await savePrivateRef(path.join("commercials",fileName),buffer);const orders=await readOrders();const idx=orders.findIndex(o=>o.id===orderId);if(idx>=0){orders[idx].generatedFile=generatedRef;orders[idx].generatedAt=new Date().toISOString();await writeOrders(orders);}return sendAudio(res,buffer,"MelodyPro_locucao_simples.mp3");}catch(e){console.error("Simple commercial generation",e);return res.status(500).json({error:"Não foi possível gerar a locução simples. Confira os créditos e tente novamente."});}});
 app.post("/api/commercial/generate",async(req,res)=>{
   const orderId=String(req.body?.orderId||"");
-  const order=readOrders().find(o=>o.id===orderId&&o.type==="commercial"&&o.status==="approved");
+  const order=(await readOrders()).find(o=>o.id===orderId&&o.type==="commercial"&&o.status==="approved");
   if(!order)return res.status(402).json({error:"O PIX de R$ 25,00 ainda não foi confirmado. A produção só começa após a aprovação do Mercado Pago."});
-  if(order.generatedFile){const saved=path.join(PRIVATE_DIR,order.generatedFile);if(fs.existsSync(saved))return res.download(saved,"MelodyPro_comercial_produzido.mp3");}
+  if(order.generatedFile){const saved=await loadPrivateRef(order.generatedFile);if(saved)return sendAudio(res,saved,"MelodyPro_comercial_produzido.mp3");}
   if(commercialJobs.has(orderId))return res.status(409).json({error:"Este comercial já está sendo produzido. Aguarde alguns instantes e tente novamente."});
   commercialJobs.set(orderId,true);
   try{
-    const cfg=readJson(SETTINGS_FILE,{});const apiKey=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;
+    const cfg=await readSettings();const apiKey=cfg.elevenLabsApiKey||process.env.ELEVENLABS_API_KEY;
     const voiceId=String(req.body?.voiceId||cfg.elevenLabsVoiceId||process.env.ELEVENLABS_VOICE_ID||"").trim();
     const texto=String(req.body?.texto||"").trim();const musicStyle=String(req.body?.musicStyle||"carro-som");const energy=String(req.body?.energy||"alta");
     if(!apiKey)return res.status(503).json({error:"Configure a chave ElevenLabs na Administração."});
@@ -369,26 +433,28 @@ app.post("/api/commercial/generate",async(req,res)=>{
     const includeEffects=req.body?.includeEffects!==false;let sfxExists=false;
     if(includeEffects){const sfx=await fetch("https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128",{method:"POST",headers:{"xi-api-key":apiKey,"Content-Type":"application/json","Accept":"audio/mpeg"},body:JSON.stringify({text:"A short, polished Brazilian retail radio commercial intro: fast rising whoosh followed by a bright energetic brass-synth impact and sparkling transition. No speech, no words, no music bed.",duration_seconds:2.5,prompt_influence:0.55,model_id:"eleven_text_to_sound_v3"})});if(!sfx.ok){const detail=await sfx.text().catch(()=>"");console.error("Eleven SFX",sfx.status,detail.slice(0,400));return res.status(502).json({error:`A ElevenLabs não liberou os efeitos sonoros (HTTP ${sfx.status}). Desmarque a opção de efeitos ou confira as permissões/créditos.`});}await fs.promises.writeFile(sfxFile,Buffer.from(await sfx.arrayBuffer()));sfxExists=true;}
     await new Promise((resolve,reject)=>{const args=["-y","-i",voiceFile,"-stream_loop","-1","-i",musicFile];if(sfxExists)args.push("-i",sfxFile);const filter=sfxExists?"[1:a]volume=0.32[bg];[bg][0:a]sidechaincompress=threshold=0.025:ratio=8:attack=25:release=550[duck];[2:a]volume=0.38,adelay=250|250[fx];[0:a][duck][fx]amix=inputs=3:duration=first:dropout_transition=2,alimiter=limit=0.96[out]":"[1:a]volume=0.32[bg];[bg][0:a]sidechaincompress=threshold=0.025:ratio=8:attack=25:release=550[duck];[0:a][duck]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.96[out]";args.push("-filter_complex",filter,"-map","[out]","-codec:a","libmp3lame","-b:a","192k","-shortest",mixFile);const child=spawn(ffmpegPath,args,{stdio:["ignore","ignore","pipe"]});let err="";child.stderr.on("data",d=>err+=d.toString());child.on("error",reject);child.on("close",code=>code===0?resolve():reject(new Error("FFmpeg mix failed: "+err.slice(-1000))));});
-    const fileName=`commercial-${orderId}.mp3`;const finalPath=path.join(COMMERCIAL_DIR,fileName);await fs.promises.copyFile(mixFile,finalPath);await fs.promises.rm(work,{recursive:true,force:true});
-    const orders=readOrders();const idx=orders.findIndex(o=>o.id===orderId);if(idx>=0){orders[idx].generatedFile=path.join("commercials",fileName);orders[idx].generatedAt=new Date().toISOString();writeJson(ORDERS_FILE,orders);}
-    return res.download(finalPath,"MelodyPro_comercial_produzido.mp3");
+    const fileName=`commercial-${orderId}.mp3`;const finalBuffer=await fs.promises.readFile(mixFile);const generatedRef=await savePrivateRef(path.join("commercials",fileName),finalBuffer);await fs.promises.rm(work,{recursive:true,force:true});
+    const orders=await readOrders();const idx=orders.findIndex(o=>o.id===orderId);if(idx>=0){orders[idx].generatedFile=generatedRef;orders[idx].generatedAt=new Date().toISOString();await writeOrders(orders);}
+    return sendAudio(res,finalBuffer,"MelodyPro_comercial_produzido.mp3");
   }catch(e){console.error("Commercial generation",e);return res.status(500).json({error:"Não foi possível finalizar a produção. Confira os créditos e permissões das APIs ElevenLabs e tente novamente."});}
   finally{commercialJobs.delete(orderId);}
 });
-app.get("/api/download/original/:track",(req,res)=>{
+app.get("/api/download/original/:track",async(req,res)=>{
   const orderId=String(req.query.order||"");
-  const order=readOrders().find(x=>x.id===orderId&&x.status==="approved"&&(!x.type||x.type==="tracks"));
+  const order=(await readOrders()).find(x=>x.id===orderId&&x.status==="approved"&&(!x.type||x.type==="tracks"));
   if(!order)return res.status(403).send("Download bloqueado: pagamento ainda não aprovado.");
   const key=req.params.track==="1"?"original1":req.params.track==="2"?"original2":null;
   if(!key)return res.sendStatus(404);
-  const track=readJson(TRACKS_FILE,{})[key];if(!track)return res.status(404).send("Arquivo original ainda não cadastrado pelo administrador.");
-  res.download(path.join(PRIVATE_DIR,track),`MelodyPro_AI_original_${req.params.track}.mp3`);
+  const track=(await readTracks())[key];if(!track)return res.status(404).send("Arquivo original ainda não cadastrado pelo administrador.");
+  if(String(track).startsWith("blob:")){const buffer=await loadStoredFile(String(track).slice(5));if(!buffer)return res.status(404).send("Arquivo original não encontrado.");return sendAudio(res,buffer,`MelodyPro_AI_original_${req.params.track}.mp3`);}
+  return res.download(path.join(PRIVATE_DIR,track),`MelodyPro_AI_original_${req.params.track}.mp3`);
 });
-app.get("/api/demos/:track",(req,res)=>{
+app.get("/api/demos/:track",async(req,res)=>{
   const key=req.params.track==="1"?"demo1":req.params.track==="2"?"demo2":null;
   if(!key)return res.sendStatus(404);
-  const track=readJson(TRACKS_FILE,{})[key];if(!track)return res.status(404).json({error:"Demonstração ainda não cadastrada."});
-  res.redirect(track);
+  const track=(await readTracks())[key];if(!track)return res.status(404).json({error:"Demonstração ainda não cadastrada."});
+  if(String(track).startsWith("blob:")){const buffer=await loadStoredFile(String(track).slice(5));if(!buffer)return res.sendStatus(404);res.setHeader("Content-Type","audio/mpeg");return res.send(buffer);}
+  return res.redirect(track);
 });
 // Exporta o Express para Netlify Functions e mantém execução local via npm start.
 export { app };
